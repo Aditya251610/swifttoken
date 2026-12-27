@@ -84,10 +84,10 @@ func main() {
 		Sub:         "user123",
 		IssuedAt:    time.Now().Unix(),
 		ExpiresAt:   time.Now().Add(30 * time.Minute).Unix(),
-		SessionID:   "sess-xyz",
+		SessionID:   "sess-xyz", // your own value for this login
 		Permissions: []string{"read", "write"},
 		Sliding:     true,
-		Nonce:       "1234abcd",
+		Nonce:       "1234abcd", // your own random value for this token
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -96,7 +96,7 @@ func main() {
 	// 2. Verify it
 	payload, shouldRefresh, err := token.VerifyToken(tokenBytes)
 	if err != nil {
-		log.Fatal(err) // invalid, expired or tampered with
+		log.Fatal(err) // invalid, expired or tampered with. In a server, answer 401 instead
 	}
 	fmt.Println(payload.Sub, shouldRefresh) // user123 false
 }

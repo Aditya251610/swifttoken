@@ -324,3 +324,16 @@ func FuzzVerifyToken(f *testing.F) {
 		}
 	})
 }
+
+// 🔓 The old example key is public, so a token made with it proves nothing
+func TestPublishedKeyIsRejected(t *testing.T) {
+	before := bytes.Clone(config.SecretKey)
+	t.Setenv("SWIFTTOKEN_SECRET", "12345678901234567890123456789012")
+	if err := config.LoadSecrets(); err == nil {
+		t.Errorf("Expected the published key to be refused")
+	}
+	if !bytes.Equal(config.SecretKey, before) {
+		config.SecretKey = before
+		t.Errorf("A refused key must not come into use")
+	}
+}

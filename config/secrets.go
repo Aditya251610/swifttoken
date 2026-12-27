@@ -10,17 +10,24 @@ var SecretKey []byte
 
 const KeySize = 32
 
+// publishedKey was the built-in key and the README example up to v1.0.0.
+// Anyone can look it up, so it is refused.
+const publishedKey = "12345678901234567890123456789012"
+
 // LoadSecrets reads SWIFTTOKEN_SECRET from the environment or, if it is not set
 // there, from .env in the working directory or its parent. Nothing else in those
 // files is used. Call it once, when your app starts.
 //
-// It returns ErrInvalidSecretKey, and leaves SecretKey as it was, unless the
-// secret is exactly KeySize bytes. There is no default key: anyone could read
-// it here and forge tokens.
+// It returns an error, and leaves SecretKey as it was, unless the secret is
+// exactly KeySize bytes and not the old example key. There is no default key:
+// anyone could read it here and forge tokens.
 func LoadSecrets() error {
 	secret := findSecret()
 	if len(secret) != KeySize {
 		return ErrInvalidSecretKey
+	}
+	if secret == publishedKey {
+		return ErrPublishedSecretKey
 	}
 
 	SecretKey = []byte(secret)
@@ -40,7 +47,10 @@ func findSecret() string {
 	return ""
 }
 
-var ErrInvalidSecretKey = &SecretKeyError{"SWIFTTOKEN_SECRET must be exactly 32 bytes"}
+var (
+	ErrInvalidSecretKey   = &SecretKeyError{"SWIFTTOKEN_SECRET must be exactly 32 bytes"}
+	ErrPublishedSecretKey = &SecretKeyError{"SWIFTTOKEN_SECRET is the old example key, which is public: make a new one with openssl rand -hex 16"}
+)
 
 type SecretKeyError struct {
 	Msg string
