@@ -305,6 +305,18 @@ func TestDotEnv(t *testing.T) {
 	if _, set := os.LookupEnv(other); set {
 		t.Errorf("LoadSecrets must not load other settings from .env")
 	}
+
+	// The folder above may be open to others, who could then choose the key
+	below := filepath.Join(app, "below")
+	if err := os.Mkdir(below, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(below); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.LoadSecrets(); err == nil {
+		t.Errorf("LoadSecrets must not take a key from the folder above")
+	}
 }
 
 // 🧪 Whatever arrives, VerifyToken must refuse it without a panic.

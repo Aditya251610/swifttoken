@@ -11,7 +11,7 @@ import (
 
 const (
 	// slidingWindow is how close to expiry a sliding token asks for a refresh
-	slidingWindow = 15 * time.Minute
+	slidingWindow = 15 * 60 // seconds
 
 	// clockSkew is how far ahead the clock of the server that issued a token may
 	// be. Without it, a new token can be refused by the next server it reaches.
@@ -41,7 +41,7 @@ func VerifyToken(token []byte) (*types.Payload, bool, error) {
 		return nil, shouldRefresh, errors.New("token is in future or expired")
 	}
 
-	if payload.Sliding && time.Until(time.Unix(payload.ExpiresAt, 0)) <= slidingWindow {
+	if payload.Sliding && payload.ExpiresAt-currTime <= slidingWindow {
 		shouldRefresh = true
 	}
 

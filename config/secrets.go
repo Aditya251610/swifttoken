@@ -15,8 +15,9 @@ const KeySize = 32
 const publishedKey = "12345678901234567890123456789012"
 
 // LoadSecrets reads SWIFTTOKEN_SECRET from the environment or, if it is not set
-// there, from .env in the working directory or its parent. Nothing else in those
-// files is used. Call it once, when your app starts.
+// there, from .env in the working directory. Nothing else in that file is used.
+// Call it once, before your app makes or checks tokens: it is not safe to call
+// while other goroutines do.
 //
 // It returns an error, and leaves SecretKey as it was, unless the secret is
 // exactly KeySize bytes and not the old example key. There is no default key:
@@ -39,12 +40,13 @@ func findSecret() string {
 	if secret, ok := os.LookupEnv(name); ok {
 		return secret
 	}
-	for _, path := range []string{".env", "../.env"} {
-		if file, err := godotenv.Read(path); err == nil && file[name] != "" {
-			return file[name]
-		}
+	// Only this folder. The one above may be open to others, who could then
+	// choose the key
+	file, err := godotenv.Read(".env")
+	if err != nil {
+		return ""
 	}
-	return ""
+	return file[name]
 }
 
 var (

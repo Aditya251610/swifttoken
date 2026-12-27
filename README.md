@@ -6,10 +6,10 @@
 
 ## 🚀 Features
 
-- 🔒 Uses [ChaCha20-Poly1305](https://pkg.go.dev/golang.org/x/crypto/chacha20poly1305) for encryption  
+- 🔒 Uses [XChaCha20-Poly1305](https://pkg.go.dev/golang.org/x/crypto/chacha20poly1305) for encryption  
 - ⚡ **3–5x faster** than HS256 JWTs ([benchmarks](#-benchmarks))  
 - 📦 Compact binary payloads via [MessagePack](https://msgpack.org/)  
-- 🔁 Built-in sliding token support (auto refresh)  
+- 🔁 Sliding tokens: tells you when to issue a new one  
 - ✅ Fully tested against real-world edge cases  
 - 📊 Benchmark comparisons with standard JWT
 
@@ -17,7 +17,7 @@
 
 ## 📦 Installation
 
-Ensure your Go version is **1.23+**, then:
+Ensure your Go version is **1.26+**, then:
 
 ```bash
 go get github.com/Aditya251610/swifttoken@latest
@@ -42,7 +42,7 @@ openssl rand -hex 16
 
 ### ✅ Option 1: Use `.env`
 
-Create a `.env` file in the folder your app runs from. Only this one setting is read from it:
+Create a `.env` file in the folder your app runs from. Only that folder is checked, and only this one setting is read:
 
 ```env
 SWIFTTOKEN_SECRET=<your 32-character key>
@@ -108,7 +108,7 @@ func main() {
 
 ## 🔁 Sliding Tokens
 
-Sliding tokens auto-refresh when close to expiration.
+A sliding token tells you when it is close to expiry, so you can replace it.
 
 ```go
 payload.Sliding = true
@@ -117,6 +117,17 @@ payload.Sliding = true
 On verification, SwiftToken tells you to issue a new one (`shouldRefresh`) once 15 minutes or less remain. Give sliding tokens a longer lifetime than that, or every request will ask for a refresh.
 
 A token issued up to 30 seconds in the future is still accepted, because servers' clocks differ a little.
+
+---
+
+## 🛡️ What you need to handle
+
+A valid token proves that someone with your key made it and that it has not expired. The rest is up to your app:
+
+- **Signing out.** A token works until it expires, even after a user signs out or loses it. Keep lifetimes short, or keep a list of ended `SessionID`s and check it.
+- **Using a token once.** SwiftToken does not remember tokens it has seen. For single-use tokens, store each `Nonce` and refuse it the second time.
+- **Different kinds of tokens.** Everything made with your key passes `VerifyToken`, so a password-reset token would pass as a login token. Check `Permissions`, and give each app its own key.
+- **An end to sliding sessions.** If you keep replacing a sliding token, the session never ends. Store when it began and stop after a limit you choose.
 
 ---
 
@@ -138,12 +149,12 @@ go test -bench=. ./benchmarks -benchmem
 
 | | SwiftToken | JWT (HS256) | |
 |---|---|---|---|
-| Generate | ~1.3 µs | ~4.2 µs | 3.1x faster |
-| Verify | ~1.6 µs | ~5.8 µs | 3.7x faster |
-| Allocations | 9 / 11 | 37 / 41 | generate / verify |
+| Generate | ~1.2 µs | ~4.0 µs | 3.3x faster |
+| Verify | ~1.4 µs | ~5.8 µs | 4.2x faster |
+| Allocations | 10 / 12 | 37 / 45 | generate / verify |
 | Size | 144 characters | 248 characters | 42% smaller |
 
-This compares SwiftToken as Base64 text with [golang-jwt](https://github.com/golang-jwt/jwt) using struct claims, its faster option. Raw bytes against map claims gives 4.4–5.1x. Medians of 10 runs with Go 1.27.5 on a 2.1 GHz Intel Xeon, so your numbers will differ.
+This compares SwiftToken as Base64 text with [golang-jwt](https://github.com/golang-jwt/jwt) using struct claims, its faster option. Raw bytes against map claims gives 4.9–5.1x. Medians of 10 runs with Go 1.27.5 on a 2.1 GHz Intel Xeon, so your numbers will differ.
 
 HS256 only signs a token, so anyone can read what is inside. SwiftToken encrypts it.
 
