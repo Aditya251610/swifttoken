@@ -51,10 +51,10 @@ SWIFTTOKEN_SECRET=<your 32-character key>
 ### ✅ Option 2: Set it in the environment
 
 ```bash
-export SWIFTTOKEN_SECRET="$(openssl rand -hex 16)"
+export SWIFTTOKEN_SECRET=<your 32-character key>
 ```
 
-Keep the key out of your code and out of git. Changing it makes every existing token invalid.
+Keep the key out of your code and out of git. Use the same key after a restart and on every server: a new key makes every existing token invalid.
 
 ---
 
