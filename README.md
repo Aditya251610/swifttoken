@@ -23,7 +23,8 @@ Ensure your Go version is **1.23+**, then:
 go get github.com/Aditya251610/swifttoken@latest
 ```
 
-    💡 Tip: After installing, run this to ensure dependencies are properly resolved:
+Once your code imports it, run this too. It adds the packages SwiftToken needs, and the build fails without them:
+
 ```bash
 go mod tidy
 ```
