@@ -41,7 +41,7 @@ openssl rand -hex 16
 
 ### ✅ Option 1: Use `.env`
 
-Create a `.env` file in your project root:
+Create a `.env` file in the folder your app runs from. Only this one setting is read from it:
 
 ```env
 SWIFTTOKEN_SECRET=<your 32-character key>
@@ -113,7 +113,9 @@ Sliding tokens auto-refresh when close to expiration.
 payload.Sliding = true
 ```
 
-On verification, SwiftToken will indicate if a new token should be issued.
+On verification, SwiftToken tells you to issue a new one (`shouldRefresh`) once 15 minutes or less remain. Give sliding tokens a longer lifetime than that, or every request will ask for a refresh.
+
+A token issued up to 30 seconds in the future is still accepted, because servers' clocks differ a little.
 
 ---
 

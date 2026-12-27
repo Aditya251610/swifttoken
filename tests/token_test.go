@@ -3,11 +3,14 @@ package tests
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Aditya251610/swifttoken/config"
+	"github.com/Aditya251610/swifttoken/crypto"
 	"github.com/Aditya251610/swifttoken/token"
 	"github.com/Aditya251610/swifttoken/types"
 )
@@ -224,4 +227,100 @@ func TestWrongSecret(t *testing.T) {
 	if _, _, err := token.VerifyToken(tokenBytes); err == nil {
 		t.Errorf("Expected error for a token made with another key")
 	}
+}
+
+// ⏰ A token is expired from the second it expires, as with a JWT
+func TestExpiresOnTime(t *testing.T) {
+	payload := validPayload(false, 0)
+	payload.IssuedAt -= 10
+	tokenBytes, err := token.GenerateToken(payload)
+	if err != nil {
+		t.Fatalf("GenerateToken failed: %v", err)
+	}
+	if _, _, err := token.VerifyToken(tokenBytes); err == nil {
+		t.Errorf("Expected error at the expiry time")
+	}
+}
+
+// ⏰ The issuing server's clock may be a little ahead, but not a lot
+func TestClockSkew(t *testing.T) {
+	for ahead, accepted := range map[int64]bool{5: true, 60: false} {
+		payload := validPayload(false, 1800)
+		payload.IssuedAt += ahead
+		tokenBytes, err := token.GenerateToken(payload)
+		if err != nil {
+			t.Fatalf("GenerateToken failed: %v", err)
+		}
+		if _, _, err := token.VerifyToken(tokenBytes); (err == nil) != accepted {
+			t.Errorf("Issued %d seconds ahead: expected accepted=%v, got %v", ahead, accepted, err)
+		}
+	}
+}
+
+// 🤫 A library must not write to the output of the app that uses it
+func TestPrintsNothing(t *testing.T) {
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	_, _ = token.GenerateToken(types.Payload{})
+	_ = config.LoadSecrets()
+	os.Stdout = stdout
+	w.Close()
+	if out, _ := io.ReadAll(r); len(out) > 0 {
+		t.Errorf("Expected no output, got %q", out)
+	}
+}
+
+// 📄 Only the secret is taken from .env. Other settings there are not ours to load
+func TestDotEnv(t *testing.T) {
+	loaded := config.SecretKey
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		config.SecretKey = loaded
+		_ = os.Chdir(dir)
+	})
+	const inFile, other = "secret-key-from-the-dotenv-file!", "SWIFTTOKEN_TEST_OTHER"
+	t.Setenv("SWIFTTOKEN_SECRET", "") // so that it is put back after the test
+	os.Unsetenv("SWIFTTOKEN_SECRET")
+
+	app := t.TempDir()
+	if err := os.WriteFile(filepath.Join(app, ".env"), []byte("SWIFTTOKEN_SECRET="+inFile+"\n"+other+"=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(app); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.LoadSecrets(); err != nil {
+		t.Fatalf("LoadSecrets failed: %v", err)
+	}
+	if string(config.SecretKey) != inFile {
+		t.Errorf("Expected the key from .env, got %q", config.SecretKey)
+	}
+	if _, set := os.LookupEnv(other); set {
+		t.Errorf("LoadSecrets must not load other settings from .env")
+	}
+}
+
+// 🧪 Whatever arrives, VerifyToken must refuse it without a panic.
+func FuzzVerifyToken(f *testing.F) {
+	tokenBytes, err := token.GenerateToken(validPayload(true, 1800))
+	if err != nil {
+		f.Fatal(err)
+	}
+	// The 16-byte tag is wiped, so the fuzzer cannot get back to the real token
+	// by undoing a small change
+	f.Add([]byte{})
+	f.Add(tokenBytes[:len(tokenBytes)-crypto.TagSize])
+	f.Add(append(bytes.Clone(tokenBytes[:len(tokenBytes)-crypto.TagSize]), make([]byte, crypto.TagSize)...))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if _, _, err := token.VerifyToken(data); err == nil {
+			t.Errorf("Accepted a token it did not make: %x", data)
+		}
+	})
 }
