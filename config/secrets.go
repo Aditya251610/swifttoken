@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/joho/godotenv"
@@ -11,6 +10,10 @@ var SecretKey []byte
 
 const KeySize = 32
 
+// LoadSecrets reads SWIFTTOKEN_SECRET from the environment or a .env file.
+// It returns ErrInvalidSecretKey, and leaves SecretKey as it was, unless the
+// secret is exactly KeySize bytes. There is no default key: anyone could read
+// it here and forge tokens.
 func LoadSecrets() error {
 	_ = godotenv.Load(".env")
 	_ = godotenv.Load("../.env")
@@ -18,18 +21,10 @@ func LoadSecrets() error {
 	envKey := os.Getenv("SWIFTTOKEN_SECRET")
 
 	if len(envKey) != KeySize {
-		fmt.Println("⚠️  Using fallback secret key")
-		envKey = "12345678901234567890123456789012"
-	} else {
-		fmt.Println("✅ Loaded secret key from environment")
-	}
-
-	SecretKey = []byte(envKey)
-
-	if len(SecretKey) != KeySize {
 		return ErrInvalidSecretKey
 	}
 
+	SecretKey = []byte(envKey)
 	return nil
 }
 

@@ -7,7 +7,7 @@
 ## 🚀 Features
 
 - 🔒 Uses [ChaCha20-Poly1305](https://pkg.go.dev/golang.org/x/crypto/chacha20poly1305) for encryption  
-- ⚡ Up to **70x faster** than standard JWTs  
+- ⚡ **3–5x faster** than HS256 JWTs ([benchmarks](#-benchmarks))  
 - 📦 Compact binary payloads via [MessagePack](https://msgpack.org/)  
 - 🔁 Built-in sliding token support (auto refresh)  
 - ✅ Fully tested against real-world edge cases  
@@ -17,10 +17,10 @@
 
 ## 📦 Installation
 
-Ensure your Go version is **1.20+**, then:
+Ensure your Go version is **1.23+**, then:
 
 ```bash
-go get github.com/Aditya251610/swifttoken@v1.0.0
+go get github.com/Aditya251610/swifttoken@latest
 ```
 
     💡 Tip: After installing, run this to ensure dependencies are properly resolved:
@@ -31,68 +31,77 @@ go mod tidy
 
 ## ⚙️ Setup
 
-SwiftToken requires a 32-byte secret key.
+SwiftToken requires a 32-byte secret key. There is no default: `config.LoadSecrets()` returns an error if the key is missing or not exactly 32 bytes.
+
+Generate one (32 characters):
+
+```bash
+openssl rand -hex 16
+```
 
 ### ✅ Option 1: Use `.env`
 
 Create a `.env` file in your project root:
 
 ```env
-SWIFTTOKEN_SECRET=12345678901234567890123456789012
+SWIFTTOKEN_SECRET=<your 32-character key>
 ```
 
-### ✅ Option 2: Set via Code
+### ✅ Option 2: Set it in the environment
 
-```go
-import "os"
-
-os.Setenv("SWIFTTOKEN_SECRET", "12345678901234567890123456789012")
+```bash
+export SWIFTTOKEN_SECRET="$(openssl rand -hex 16)"
 ```
+
+Keep the key out of your code and out of git. Changing it makes every existing token invalid.
 
 ---
 
 ## 🧪 Usage
 
-### 1️⃣ Generate a Token
-
 ```go
+package main
+
 import (
-  "time"
-  "github.com/Aditya251610/swifttoken/token"
-  "github.com/Aditya251610/swifttoken/types"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/Aditya251610/swifttoken/config"
+	"github.com/Aditya251610/swifttoken/token"
+	"github.com/Aditya251610/swifttoken/types"
 )
 
 func main() {
-  payload := types.Payload{
-    Sub:         "user123",
-    IssuedAt:    time.Now().Unix(),
-    ExpiresAt:   time.Now().Add(30 * time.Minute).Unix(),
-    SessionID:   "sess-xyz",
-    Permissions: []string{"read", "write"},
-    Sliding:     true,
-    Nonce:       "1234abcd",
-  }
+	// Load the key once, when your app starts. Stop if it is missing.
+	if err := config.LoadSecrets(); err != nil {
+		log.Fatal(err)
+	}
 
-  tokenBytes, err := token.GenerateToken(payload)
-  if err != nil {
-    panic(err)
-  }
+	// 1. Generate a token
+	tokenBytes, err := token.GenerateToken(types.Payload{
+		Sub:         "user123",
+		IssuedAt:    time.Now().Unix(),
+		ExpiresAt:   time.Now().Add(30 * time.Minute).Unix(),
+		SessionID:   "sess-xyz",
+		Permissions: []string{"read", "write"},
+		Sliding:     true,
+		Nonce:       "1234abcd",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// 2. Verify it
+	payload, shouldRefresh, err := token.VerifyToken(tokenBytes)
+	if err != nil {
+		log.Fatal(err) // invalid, expired or tampered with
+	}
+	fmt.Println(payload.Sub, shouldRefresh) // user123 false
 }
 ```
 
-### 2️⃣ Verify a Token
-
-```go
-decoded, shouldRefresh, err := token.VerifyToken(tokenBytes)
-
-if err != nil {
-  // invalid, expired, or tampered token
-}
-
-if shouldRefresh {
-  // token is nearing expiration, issue a new one
-}
-```
+`tokenBytes` is raw binary. Use `base64.RawURLEncoding` to put it in a header or cookie.
 
 ---
 
@@ -124,12 +133,18 @@ All edge cases (tampering, expiration, etc.) are covered.
 go test -bench=. ./benchmarks -benchmem
 ```
 
-| Function        | SwiftToken      | JWT (standard) |
-|----------------|-----------------|----------------|
-| Generate Token | ~669 ns/op      | ~4331 ns/op    |
-| Verify Token   | ~82 ns/op       | ~5834 ns/op    |
-| Allocations    | 6               | 49–70          |
-| Payload Size   | Small (binary)  | Large (Base64) |
+| | SwiftToken | JWT (HS256) | |
+|---|---|---|---|
+| Generate | ~1.3 µs | ~4.2 µs | 3.1x faster |
+| Verify | ~1.6 µs | ~5.8 µs | 3.7x faster |
+| Allocations | 9 / 11 | 37 / 41 | generate / verify |
+| Size | 144 characters | 248 characters | 42% smaller |
+
+This compares SwiftToken as Base64 text with [golang-jwt](https://github.com/golang-jwt/jwt) using struct claims, its faster option. Raw bytes against map claims gives 4.4–5.1x. Medians of 10 runs with Go 1.27.5 on a 2.1 GHz Intel Xeon, so your numbers will differ.
+
+HS256 only signs a token, so anyone can read what is inside. SwiftToken encrypts it.
+
+> Earlier versions of this README claimed up to 70x. That benchmark never loaded a key, so it was timing errors rather than tokens.
 
 ---
 

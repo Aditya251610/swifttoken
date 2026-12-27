@@ -1,6 +1,9 @@
 package tests
 
 import (
+	"bytes"
+	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -9,8 +12,14 @@ import (
 	"github.com/Aditya251610/swifttoken/types"
 )
 
-func init() {
-	_ = config.LoadSecrets() // Will use fallback if .env is not set
+const testSecret = "test-only-secret-key-of-32-bytes"
+
+func TestMain(m *testing.M) {
+	os.Setenv("SWIFTTOKEN_SECRET", testSecret)
+	if err := config.LoadSecrets(); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
 }
 
 // Helper to generate valid payloads
@@ -161,5 +170,58 @@ func TestLargePayload(t *testing.T) {
 	_, err := token.GenerateToken(payload)
 	if err != nil {
 		t.Errorf("Expected large payload to be accepted, got error: %v", err)
+	}
+}
+
+// 🔑 A missing or wrong-length secret must be an error, never a default key
+func TestInvalidSecretIsRejected(t *testing.T) {
+	before := bytes.Clone(config.SecretKey)
+	for name, secret := range map[string]string{
+		"missing":   "",
+		"too short": testSecret[:31],
+		"too long":  testSecret + "x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SWIFTTOKEN_SECRET", secret)
+			if err := config.LoadSecrets(); !errors.Is(err, config.ErrInvalidSecretKey) {
+				t.Errorf("Expected ErrInvalidSecretKey, got %v", err)
+			}
+			if !bytes.Equal(config.SecretKey, before) {
+				t.Errorf("A failed load must not change the key in use")
+			}
+		})
+	}
+}
+
+// 🔑 Without a loaded secret, no token can be made or accepted
+func TestNoSecretLoaded(t *testing.T) {
+	tokenBytes, err := token.GenerateToken(validPayload(false, 600))
+	if err != nil {
+		t.Fatalf("GenerateToken failed: %v", err)
+	}
+	loaded := config.SecretKey
+	t.Cleanup(func() { config.SecretKey = loaded })
+	config.SecretKey = nil
+
+	if _, err := token.GenerateToken(validPayload(false, 600)); err == nil {
+		t.Errorf("Expected GenerateToken to fail without a secret")
+	}
+	if _, _, err := token.VerifyToken(tokenBytes); err == nil {
+		t.Errorf("Expected VerifyToken to fail without a secret")
+	}
+}
+
+// 🔑 A token made with another key must not verify
+func TestWrongSecret(t *testing.T) {
+	tokenBytes, err := token.GenerateToken(validPayload(false, 600))
+	if err != nil {
+		t.Fatalf("GenerateToken failed: %v", err)
+	}
+	loaded := config.SecretKey
+	t.Cleanup(func() { config.SecretKey = loaded })
+	config.SecretKey = []byte("another-secret-key-with-32-bytes")
+
+	if _, _, err := token.VerifyToken(tokenBytes); err == nil {
+		t.Errorf("Expected error for a token made with another key")
 	}
 }
